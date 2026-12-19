@@ -185,3 +185,13 @@ def test_tool_result_ignores_the_mongo_id_on_read() -> None:
     restored = ToolResult.from_document(document)
 
     assert restored.tool == "metadata"
+
+
+def test_options_hash_tracks_mutations_before_save() -> None:
+    submission = make_submission()
+    old_hash = submission.options_hash
+    submission.options["analyzers"].append("metadata")
+    document = submission.to_document()
+
+    assert document["options_hash"] == hash_options(document["options"])
+    assert document["options_hash"] != old_hash

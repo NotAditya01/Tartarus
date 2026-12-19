@@ -6,7 +6,7 @@ and closed again on shutdown.
 """
 
 import logging
-from urllib.parse import urlsplit
+import re
 
 from pymongo import AsyncMongoClient
 from pymongo.asynchronous.database import AsyncDatabase
@@ -20,10 +20,12 @@ _client: AsyncMongoClient | None = None
 
 def _safe_target(url: str) -> str:
     """Describe a MongoDB URL without leaking a username or password."""
-    parts = urlsplit(url)
-    host = parts.hostname or "localhost"
-    port = parts.port or 27017
-    return f"{host}:{port}"
+    # Split by hand: urlsplit().port raises ValueError for replica set URIs
+    # such as mongodb://db1:27017,db2:27017/tartarus.
+    rest = url.split("://", 1)[-1]
+    authority = re.split(r"[/?#]", rest, maxsplit=1)[0]
+    hosts = authority.rsplit("@", 1)[-1]
+    return hosts or "localhost:27017"
 
 
 def get_client() -> AsyncMongoClient:

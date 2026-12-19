@@ -79,6 +79,9 @@ class Submission(BaseModel):
 
     def to_document(self) -> dict[str, Any]:
         """Return the MongoDB document for this submission."""
+        # options can be changed after validation, so refresh the derived
+        # hash here to keep the unique (sha256, options_hash) index honest.
+        self.options_hash = hash_options(self.options)
         document = self.model_dump()
         document["_id"] = document.pop("id")
         return document

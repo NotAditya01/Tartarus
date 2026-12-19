@@ -23,7 +23,7 @@ The storage layer talks to MongoDB. `MONGODB_URL` defaults to
 `tartarus`. Start MongoDB before the backend, for example:
 
 ```sh
-docker run -d --name tartarus-mongo -p 27017:27017 mongo:7
+docker run -d --name tartarus-mongo -p 127.0.0.1:27017:27017 mongo:7
 ```
 
 The application connects on startup, creates its indexes if they are
