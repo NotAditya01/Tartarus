@@ -70,10 +70,18 @@ class ToolResultRepository:
 
     def __init__(self, database: AsyncDatabase) -> None:
         self._collection = database[TOOL_RESULTS]
+        self._submissions = database[SUBMISSIONS]
 
     async def add(self, result: ToolResult) -> ToolResult:
-        """Store the result of one analyzer run."""
-        await self._collection.insert_one(result.to_document())
+        """Store the result with the same expiry as its submission."""
+        submission = await self._submissions.find_one(
+            {"_id": result.submission_id}, {"expires_at": 1}
+        )
+        if submission is None:
+            raise ValueError("Cannot store a result for a missing submission")
+        document = result.to_document()
+        document["expires_at"] = submission["expires_at"]
+        await self._collection.insert_one(document)
         return result
 
     async def list_for_submission(self, submission_id: str) -> list[ToolResult]:

@@ -4,13 +4,13 @@ import logging
 
 from pymongo.asynchronous.database import AsyncDatabase
 
-from app.db.repository import SUBMISSIONS
+from app.db.repository import SUBMISSIONS, TOOL_RESULTS
 
 logger = logging.getLogger(__name__)
 
 
 async def ensure_indexes(database: AsyncDatabase) -> None:
-    """Create the submission indexes.
+    """Create the submission and tool result indexes.
 
     ``create_index`` is idempotent: calling it again with the same
     name and definition is a no-op, so this is safe on every startup.
@@ -18,9 +18,8 @@ async def ensure_indexes(database: AsyncDatabase) -> None:
     * ``submission_fingerprint`` stops the same image with the same
       options from being stored twice, while still allowing the same
       image to be queued with different analysis options.
-    * ``submission_ttl`` lets MongoDB delete submissions once
-      ``expires_at`` passes, which keeps the 24 hour retention rule
-      without a cleanup job.
+    * Both collections use the submission's expiry time. MongoDB
+      does not cascade deletes from submissions to tool results.
     """
     submissions = database[SUBMISSIONS]
 
@@ -33,6 +32,11 @@ async def ensure_indexes(database: AsyncDatabase) -> None:
         "expires_at",
         expireAfterSeconds=0,
         name="submission_ttl",
+    )
+    await database[TOOL_RESULTS].create_index(
+        "expires_at",
+        expireAfterSeconds=0,
+        name="tool_result_ttl",
     )
 
     logger.info("MongoDB indexes are in place")

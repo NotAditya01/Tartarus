@@ -1,14 +1,21 @@
-"""Tests for duplicate handling in SubmissionRepository."""
+"""Tests for duplicate submissions and tool result expiry."""
 
 import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from pymongo.errors import DuplicateKeyError
 
-from app.db.repository import SUBMISSIONS, SubmissionRepository
-from app.models import Submission
+from app.db.indexes import ensure_indexes
+from app.db.repository import (
+    SUBMISSIONS,
+    TOOL_RESULTS,
+    SubmissionRepository,
+    ToolResultRepository,
+)
+from app.models import Submission, ToolResult
 
 SHA = "a" * 64
 NOW = datetime(2026, 12, 16, 12, 0, tzinfo=UTC)
@@ -72,3 +79,42 @@ def test_add_reraises_duplicate_key_when_missing() -> None:
 
     with pytest.raises(DuplicateKeyError):
         asyncio.run(repo.add(submission))
+
+
+def make_result() -> ToolResult:
+    return ToolResult(
+        submission_id="sample", tool="lsb", status="ok", summary="Done", duration_ms=5
+    )
+
+
+def test_result_inherits_submission_expiry() -> None:
+    db = {SUBMISSIONS: AsyncMock(), TOOL_RESULTS: AsyncMock()}
+    expiry = NOW + timedelta(hours=2)
+    db[SUBMISSIONS].find_one.return_value = {"expires_at": expiry}
+    result = make_result()
+    repo = ToolResultRepository(db)  # type: ignore[arg-type]
+
+    asyncio.run(repo.add(result))
+
+    db[SUBMISSIONS].find_one.assert_awaited_once_with({"_id": "sample"}, {"expires_at": 1})
+    document = db[TOOL_RESULTS].insert_one.await_args.args[0]
+    assert document["expires_at"] == expiry
+    assert ToolResult.from_document(document) == result
+
+
+def test_missing_submission_prevents_orphan_result() -> None:
+    db = {SUBMISSIONS: AsyncMock(), TOOL_RESULTS: AsyncMock()}
+    db[SUBMISSIONS].find_one.return_value = None
+    repo = ToolResultRepository(db)  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError, match="missing submission"):
+        asyncio.run(repo.add(make_result()))
+    db[TOOL_RESULTS].insert_one.assert_not_awaited()
+
+
+def test_tool_results_expire_at_stored_deadline() -> None:
+    db = {SUBMISSIONS: AsyncMock(), TOOL_RESULTS: AsyncMock()}
+    asyncio.run(ensure_indexes(db))  # type: ignore[arg-type]
+    db[TOOL_RESULTS].create_index.assert_awaited_once_with(
+        "expires_at", expireAfterSeconds=0, name="tool_result_ttl"
+    )

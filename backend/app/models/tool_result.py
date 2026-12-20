@@ -35,7 +35,8 @@ class ToolResult(BaseModel):
 
     @classmethod
     def from_document(cls, document: Any) -> ToolResult:
-        """Build a result from a MongoDB document, ignoring its ``_id``."""
+        """Build a result without MongoDB's storage fields."""
         data = dict(document)
         data.pop("_id", None)
+        data.pop("expires_at", None)
         return cls.model_validate(data)
