@@ -8,6 +8,7 @@ these classes, which keeps the storage details (collection names, the
 from collections.abc import AsyncIterator
 
 from pymongo.asynchronous.database import AsyncDatabase
+from pymongo.errors import DuplicateKeyError
 
 from app.models import Submission, SubmissionStatus, ToolResult
 
@@ -22,8 +23,17 @@ class SubmissionRepository:
         self._collection = database[SUBMISSIONS]
 
     async def add(self, submission: Submission) -> Submission:
-        """Store a new submission."""
-        await self._collection.insert_one(submission.to_document())
+        """Store a new submission, or return the existing one on a duplicate."""
+        document = submission.to_document()
+        try:
+            await self._collection.insert_one(document)
+        except DuplicateKeyError:
+            existing = await self.find_by_fingerprint(
+                document["sha256"], document["options_hash"]
+            )
+            if existing is None:
+                raise
+            return existing
         return submission
 
     async def get(self, submission_id: str) -> Submission | None:
@@ -67,7 +77,12 @@ class ToolResultRepository:
         return result
 
     async def list_for_submission(self, submission_id: str) -> list[ToolResult]:
-        """Return every result stored for a submission, oldest first."""
+        """Return every result stored for a submission sorted by ``_id``.
+
+        ObjectId timestamps only have one-second resolution, so results
+        written by different workers in the same second can come back in
+        any order within that second.
+        """
         cursor: AsyncIterator[dict] = self._collection.find(
             {"submission_id": submission_id}
         ).sort("_id", 1)
